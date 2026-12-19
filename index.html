@@ -1,0 +1,1686 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b0f19" />
+  <title>مطعم نفرتيتي - نظام البصمة الذكي</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- face-api.js for real facial recognition descriptors -->
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+  <!-- Arabic Fonts: Cairo & Tajawal -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    * {
+      font-family: 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background: radial-gradient(circle at top center, #171f33 0%, #0b0f19 58%, #070a12 100%);
+      color: #f8fafc;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .mirror-video {
+      transform: scaleX(-1);
+    }
+
+    .gold-gradient {
+      background: linear-gradient(135deg, #fbbf24 0%, #d97706 55%, #b45309 100%);
+    }
+
+    @keyframes scanLine {
+      0% { top: 10%; opacity: 0.25; }
+      50% { top: 88%; opacity: 1; }
+      100% { top: 10%; opacity: 0.25; }
+    }
+
+    .scanner-line {
+      position: absolute;
+      left: 10%;
+      right: 10%;
+      height: 3px;
+      border-radius: 9999px;
+      box-shadow: 0 0 18px currentColor;
+      animation: scanLine 2s ease-in-out infinite;
+    }
+
+    .corner {
+      position: absolute;
+      width: 28px;
+      height: 28px;
+      border-style: solid;
+      border-color: #64748b;
+      transition: border-color 0.25s ease;
+    }
+    .corner-tl { top: 0; left: 0; border-width: 4px 0 0 4px; border-top-left-radius: 16px; }
+    .corner-tr { top: 0; right: 0; border-width: 4px 4px 0 0; border-top-right-radius: 16px; }
+    .corner-bl { bottom: 0; left: 0; border-width: 0 0 4px 4px; border-bottom-left-radius: 16px; }
+    .corner-br { bottom: 0; right: 0; border-width: 0 4px 4px 0; border-bottom-right-radius: 16px; }
+
+    .frame-checkin .corner { border-color: #10b981; }
+    .frame-checkout .corner { border-color: #f59e0b; }
+
+    @keyframes popIn {
+      0% { transform: translateY(-12px) scale(0.96); opacity: 0; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .animate-pop-in {
+      animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-8px); }
+      40%, 80% { transform: translateX(8px); }
+    }
+    .animate-shake {
+      animation: shake 0.35s ease-in-out;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+  </style>
+</head>
+<body class="flex flex-col min-h-screen select-none">
+
+  <!-- ================= HEADER ================= -->
+  <header class="sticky top-0 z-30 bg-slate-950/85 backdrop-blur-lg border-b border-amber-500/20 px-3 sm:px-5 py-3">
+    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl gold-gradient flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0 text-slate-950 font-black text-xl">
+          ن
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 id="headerBrandTitle" class="text-sm sm:text-base font-extrabold text-amber-50 truncate">مطعم نفرتيتي - نظام البصمة الذكي</h1>
+            <span id="headerModeBadge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
+              شاشة الكشك
+            </span>
+          </div>
+          <p id="headerLiveClock" class="text-[11px] text-slate-400 tabular-nums mt-0.5">--:--:--</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="headerLockBtn" type="button" onclick="lockNow()" class="hidden px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 text-[11px] sm:text-xs font-extrabold flex items-center gap-1 transition active:scale-95">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+          <span>قفل الآن</span>
+        </button>
+
+        <!-- Auto Voice Indicator (Always ON) -->
+        <span class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[11px] font-extrabold flex items-center gap-1.5">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+          </svg>
+          <span>الصوت نشط</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-20 left-4 right-4 z-50 pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- ================= MAIN CONTENT ================= -->
+  <main class="flex-1 w-full max-w-4xl mx-auto px-3 sm:px-5 pt-4 pb-24">
+
+    <!-- ================= TAB 1: KIOSK SCREEN ================= -->
+    <section id="tab-kiosk" class="space-y-4">
+
+      <!-- Network & Face Model Status Strip -->
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-900/90 border border-slate-800 px-3.5 py-2.5">
+        <div class="flex items-center gap-2">
+          <span id="kioskNetworkDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+          <span id="kioskNetworkText" class="text-xs font-bold text-slate-200">متصل • الحفظ المحلي نشط</span>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span id="faceModelBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            البصمة: جارٍ التحميل...
+          </span>
+          <span id="kioskGoogleBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
+            غوغل: غير مربوط
+          </span>
+        </div>
+      </div>
+
+      <!-- Camera Viewport -->
+      <div class="relative rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl aspect-[4/3] sm:aspect-[16/10] max-h-[50vh] w-full mx-auto">
+        <video id="kioskVideo" autoplay playsinline muted class="w-full h-full object-cover mirror-video opacity-90"></video>
+
+        <div id="cameraFallbackView" class="hidden absolute inset-0 bg-slate-950 flex flex-col items-center justify-center p-6 text-center gap-3">
+          <div class="w-16 h-16 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center text-amber-400">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+            </svg>
+          </div>
+          <div>
+            <p class="text-sm font-bold text-slate-200">المعاينة المباشرة للكاميرا جاهزة</p>
+            <p class="text-xs text-slate-400 mt-1">عند فتح الرابط عبر <span dir="ltr" class="text-amber-300 font-bold">HTTPS</span> والسماح بالإذن ستظهر الكاميرا هنا.</p>
+          </div>
+          <button type="button" onclick="initCamera(true)" class="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-bold transition">
+            إعادة محاولة تشغيل الكاميرا
+          </button>
+        </div>
+
+        <div id="scanFrame" class="absolute inset-8 sm:inset-12 pointer-events-none">
+          <div class="corner corner-tl"></div>
+          <div class="corner corner-tr"></div>
+          <div class="corner corner-bl"></div>
+          <div class="corner corner-br"></div>
+          <div id="scanBeam" class="scanner-line hidden text-emerald-400 bg-emerald-400"></div>
+        </div>
+
+        <div id="feedbackBanner" class="hidden absolute inset-x-4 top-4 z-20 rounded-2xl p-4 shadow-2xl animate-pop-in">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+              <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <h3 id="feedbackTitle" class="text-base sm:text-lg font-black text-white">أهلاً وسهلاً</h3>
+                <span id="feedbackBadge" class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white text-emerald-700 shrink-0">دخول</span>
+              </div>
+              <p id="feedbackSub" class="text-xs text-white/95 mt-0.5 font-semibold">تم التسجيل بنجاح</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="absolute bottom-3 left-3 right-3 z-10 flex justify-center">
+          <div class="px-4 py-2 rounded-full bg-slate-950/90 backdrop-blur-md border border-slate-700/80 flex items-center gap-2 shadow-lg">
+            <span id="kioskStateDot" class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+            <span id="kioskStateLabel" class="text-xs font-bold text-slate-100">وضع الانتظار • لا يتم التسجيل تلقائياً</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- One-Shot Action Selection Card (Compact - Below Camera) -->
+      <div class="rounded-2xl bg-slate-900/95 border border-slate-800 p-3 shadow-lg space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <h2 id="kioskInstructionTitle" class="text-xs sm:text-sm font-extrabold text-amber-50">
+            اختر تسجيل دخول أو خروج لبدء التعرف التلقائي
+          </h2>
+          <span id="armedTimerBadge" class="hidden px-2.5 py-0.5 rounded-full text-[11px] font-black tabular-nums bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+            20 ث
+          </span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnCheckIn" type="button" onclick="armKiosk('دخول')" class="py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 hover:border-emerald-400 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M11 16l-4-4m0 0l4-4m-4 4h14m-5 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h7a3 3 0 013 3v1" />
+            </svg>
+            <span>تسجيل دخول</span>
+          </button>
+
+          <button id="btnCheckOut" type="button" onclick="armKiosk('خروج')" class="py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:border-amber-400 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-[0.98]">
+            <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+            <span>تسجيل خروج</span>
+          </button>
+        </div>
+
+        <button id="btnCancelArm" type="button" onclick="disarmKiosk('تم إلغاء المسح والعودة للانتظار')" class="hidden w-full py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition">
+          إلغاء المسح والعودة للانتظار
+        </button>
+      </div>
+
+      <!-- Fallback Manual Confirmation Panel -->
+      <div id="armedScanPanel" class="hidden rounded-3xl bg-slate-900 border border-amber-500/30 p-4 space-y-3 shadow-xl animate-pop-in">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <p id="armedPanelHint" class="text-xs sm:text-sm font-extrabold text-amber-200">
+            جاري مطابقة الوجه تلقائياً... (احتياطي يدوي في حال تعذر التعرف)
+          </p>
+          <span class="text-[11px] text-slate-400">إيقاف تلقائي بعد التسجيل</span>
+        </div>
+        <div id="armedEmployeeButtons" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+      </div>
+
+      <!-- Quick KPIs -->
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3 text-center">
+          <p class="text-[11px] text-slate-400">الموظفون المسجلون</p>
+          <p id="kpiEmployees" class="text-xl font-black text-amber-300 mt-0.5 tabular-nums">0</p>
+        </div>
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3 text-center">
+          <p class="text-[11px] text-slate-400">حركات اليوم</p>
+          <p id="kpiTodayLogs" class="text-xl font-black text-emerald-400 mt-0.5 tabular-nums">0</p>
+        </div>
+        <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-3 text-center">
+          <p class="text-[11px] text-slate-400">أوقات عمل المطعم</p>
+          <p class="text-xs sm:text-sm font-black text-emerald-300 mt-1">مفتوح 24 ساعة</p>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ================= TAB 2: ADMIN SCREEN (PIN Protected) ================= -->
+    <section id="tab-admin" class="hidden space-y-5">
+
+      <!-- Google Account Sync -->
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-3.5">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h2 class="text-sm sm:text-base font-extrabold text-white">ربط حساب غوغل (مبدئي - جاهز لـ OAuth)</h2>
+            <p class="text-xs text-slate-400 mt-0.5">يتيح لك الربط المستقبلي مزامنة النسخة الاحتياطية على Google Drive أو Sheets. حالياً جميع البيانات محفوظة محلياً بأمان.</p>
+          </div>
+          <span id="adminGoogleStatusBadge" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+            غير مربوط
+          </span>
+        </div>
+
+        <div>
+          <label for="googleClientIdInput" class="block text-xs font-bold text-slate-300 mb-1.5">Google OAuth Client ID (اختياري حالياً)</label>
+          <input id="googleClientIdInput" type="text" dir="ltr" placeholder="xxxxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button type="button" onclick="connectGoogleAccount()" class="flex-1 sm:flex-none py-2.5 px-5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition shadow">
+            <span>ربط بحساب غوغل</span>
+          </button>
+          <button type="button" onclick="saveGoogleClientId()" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs sm:text-sm font-bold transition">
+            حفظ المعرّف
+          </button>
+        </div>
+
+        <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2 text-xs text-emerald-300 font-semibold">
+          ضمان الحفظ المحلي: كل حركة وبصمة تُسجّل فوراً داخل الجهاز (<span dir="ltr">localStorage</span>) ويمكنك تصدير نسخة احتياطية JSON لنقلها لأي جهاز.
+        </div>
+      </div>
+
+      <!-- Restaurant & PIN Settings (Open All Day - No Grace Period) -->
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <h2 class="text-sm sm:text-base font-extrabold text-white">إعدادات المطعم ورمز PIN</h2>
+          <span class="px-3 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            المطعم مفتوح طوال اليوم (24 ساعة)
+          </span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="setRestaurantName" class="block text-xs font-bold text-slate-300 mb-1.5">اسم المطعم</label>
+            <input id="setRestaurantName" type="text" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label for="setPinCode" class="block text-xs font-bold text-slate-300 mb-1.5">رمز PIN للإدارة والتقارير (4-8 أرقام)</label>
+            <div class="relative flex items-center">
+              <input id="setPinCode" type="password" inputmode="numeric" maxlength="8" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 pl-14 text-sm text-white tracking-widest tabular-nums focus:outline-none focus:border-amber-500" />
+              <button type="button" onclick="toggleAdminPinVisibility()" class="absolute left-3 text-xs font-bold text-amber-400 hover:text-amber-300">
+                <span id="adminPinToggleText">إظهار</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button type="button" onclick="saveSettings()" class="py-2.5 px-6 rounded-xl gold-gradient hover:brightness-110 text-slate-950 text-sm font-extrabold transition shadow-lg shadow-amber-500/15">
+            حفظ الإعدادات
+          </button>
+        </div>
+      </div>
+
+      <!-- Employee Management + Shift Schedule + Face Capture -->
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm sm:text-base font-extrabold text-white">إدارة الموظفين ومواعيد دوامهم وبصمة الوجه</h2>
+          <span id="adminEmpCount" class="text-xs font-bold text-amber-300">0 موظف</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <input id="newEmpName" type="text" placeholder="اسم الموظف الكامل *" class="rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+          <input id="newEmpRole" type="text" placeholder="المسمى الوظيفي (مثال: ويتر، كابتن)" class="rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+          <div class="rounded-2xl bg-slate-950/80 border border-slate-800 p-3">
+            <label for="newEmpStart" class="block text-[11px] font-bold text-slate-400 mb-1.5">من الساعة (بداية دوام الموظف)</label>
+            <input id="newEmpStart" type="time" value="13:00" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2 text-sm text-amber-300 font-bold tabular-nums focus:outline-none focus:border-amber-500" />
+          </div>
+          <div class="rounded-2xl bg-slate-950/80 border border-slate-800 p-3">
+            <label for="newEmpEnd" class="block text-[11px] font-bold text-slate-400 mb-1.5">إلى الساعة (نهاية دوام الموظف)</label>
+            <input id="newEmpEnd" type="time" value="01:00" class="w-full rounded-xl bg-slate-900 border border-slate-700 px-3.5 py-2 text-sm text-amber-300 font-bold tabular-nums focus:outline-none focus:border-amber-500" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button type="button" onclick="captureEmployeeFace()" class="py-2.5 px-4 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs sm:text-sm font-extrabold transition">
+            📸 التقاط بصمة الوجه (3 لقطات)
+          </button>
+          <span id="faceCaptureStatus" class="text-xs text-slate-400">لم يتم التقاط بصمة بعد</span>
+        </div>
+
+        <button type="button" onclick="addEmployee()" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold transition">
+          + حفظ الموظف وموعد دوامه
+        </button>
+
+        <div id="employeesList" class="space-y-2 pt-1"></div>
+      </div>
+
+      <!-- Local JSON Backup & Restore -->
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-4 sm:p-5 space-y-3">
+        <h2 class="text-sm sm:text-base font-extrabold text-white">النسخ الاحتياطي والاستعادة (JSON)</h2>
+        <p class="text-xs text-slate-400">صدّر جميع بيانات الموظفين وبصماتهم والسجلات كملف JSON أو استعدها في جهاز جديد.</p>
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" onclick="exportBackupJSON()" class="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs sm:text-sm font-bold transition">
+            تصدير نسخة احتياطية JSON
+          </button>
+          <label class="cursor-pointer py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-xs sm:text-sm font-bold text-center transition">
+            <span>استعادة نسخة JSON</span>
+            <input type="file" accept="application/json,.json" class="hidden" onchange="importBackupJSON(event)" />
+          </label>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ================= TAB 3: REPORTS SCREEN (PIN Protected) ================= -->
+    <section id="tab-reports" class="hidden space-y-5">
+
+      <div class="rounded-3xl bg-slate-900 border border-slate-800 p-4 space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label for="filterDate" class="block text-[11px] font-bold text-slate-400 mb-1">تصفية حسب التاريخ</label>
+            <input id="filterDate" type="date" onchange="renderReports()" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs sm:text-sm text-white tabular-nums focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label for="filterName" class="block text-[11px] font-bold text-slate-400 mb-1">بحث باسم الموظف</label>
+            <input id="filterName" type="text" oninput="renderReports()" placeholder="اكتب اسم الموظف..." class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-500" />
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="exportCSV()" class="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-emerald-600/20 transition">
+            تصدير CSV لـ Excel
+          </button>
+          <button type="button" onclick="resetFilters()" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold transition">
+            عرض الكل
+          </button>
+          <button type="button" onclick="confirmClearAllLogs()" class="py-3 px-4 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-500/35 text-xs font-bold transition">
+            تصفير التقارير
+          </button>
+        </div>
+      </div>
+
+      <!-- Daily Aggregated Table -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between px-1">
+          <h2 class="text-sm sm:text-base font-extrabold text-amber-50">التقرير اليومي المُجمّع (اسم الموظف مرة واحدة لكل يوم)</h2>
+          <span id="dailyCountBadge" class="text-xs font-bold text-amber-300">0 سجل</span>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-lg">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">اسم الموظف</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">دوامه المقرر</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">التاريخ</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">وقت الدخول</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">وقت الخروج</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">مدة الدوام</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">حالة التأخير</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">ملاحظات/نواقص</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">تعديل</th>
+                </tr>
+              </thead>
+              <tbody id="dailyReportTbody" class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          </div>
+          <div id="dailyEmptyMsg" class="hidden py-8 text-center text-xs sm:text-sm text-slate-500">
+            لا توجد سجلات حضور مطابقة حالياً.
+          </div>
+        </div>
+      </div>
+
+      <!-- Employee Summary Table -->
+      <div class="space-y-2">
+        <h2 class="text-sm sm:text-base font-extrabold text-amber-50 px-1">ملخص الموظفين (إجمالي الأيام والساعات والتأخير)</h2>
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-lg">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">اسم الموظف</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">دوامه</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">إجمالي الأيام</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">إجمالي الساعات</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">مرات التأخير</th>
+                </tr>
+              </thead>
+              <tbody id="summaryTbody" class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          </div>
+          <div id="summaryEmptyMsg" class="hidden py-7 text-center text-xs sm:text-sm text-slate-500">
+            لا يوجد ملخص متاح حالياً.
+          </div>
+        </div>
+      </div>
+
+      <!-- Audit Log Table (Security / Edits Tracking) -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between px-1">
+          <h2 class="text-sm sm:text-base font-extrabold text-amber-50">سجل التدقيق الأمني (التعديلات والتصفير)</h2>
+          <span id="auditCountBadge" class="text-xs font-bold text-slate-400">0 عملية</span>
+        </div>
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 overflow-hidden shadow-lg">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right text-xs">
+              <thead class="bg-slate-950 text-slate-400 border-b border-slate-800">
+                <tr>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">الوقت</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">العملية</th>
+                  <th class="py-3 px-3 font-bold whitespace-nowrap">التفاصيل</th>
+                </tr>
+              </thead>
+              <tbody id="auditTbody" class="divide-y divide-slate-800/70"></tbody>
+            </table>
+          </div>
+          <div id="auditEmptyMsg" class="hidden py-6 text-center text-xs sm:text-sm text-slate-500">
+            لا توجد عمليات تعديل أو تصفير مسجلة بعد.
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ================= PIN MODAL ================= -->
+  <div id="pinModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div id="pinModalBox" class="w-full max-w-xs rounded-3xl bg-slate-900 border border-amber-500/35 p-5 shadow-2xl text-center space-y-4">
+      <div class="w-12 h-12 rounded-2xl gold-gradient text-slate-950 flex items-center justify-center mx-auto shadow-lg">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+      </div>
+      <div>
+        <h3 id="pinModalTitle" class="text-base font-extrabold text-white">أدخل رمز PIN</h3>
+        <p class="text-xs text-slate-400 mt-1"><span id="pinHintText">الرمز الافتراضي: <span class="text-amber-300 font-bold tabular-nums">1234</span></span></p>
+      </div>
+
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="8" placeholder="••••" onkeydown="if(event.key==='Enter') submitPin()" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-4 py-3 text-center text-xl font-black tracking-[0.45em] text-white tabular-nums focus:outline-none focus:border-amber-500" />
+      <p id="pinErrorMsg" class="hidden text-xs font-bold text-rose-400">رمز PIN غير صحيح، حاول مرة أخرى.</p>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <button type="button" onclick="submitPin()" class="py-2.5 rounded-xl gold-gradient text-slate-950 text-sm font-extrabold transition">
+          دخول
+        </button>
+        <button type="button" onclick="closePinModal()" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-bold transition">
+          إلغاء
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= EDIT REPORT LOG MODAL ================= -->
+  <div id="editLogModal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md rounded-3xl bg-slate-900 border border-amber-500/35 p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-white">تعديل سجل التقرير</h3>
+        <button type="button" onclick="closeEditLogModal()" class="text-slate-400 hover:text-white text-sm font-bold">✕</button>
+      </div>
+
+      <input type="hidden" id="editLogEmpKey" />
+      <input type="hidden" id="editLogDateStr" />
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label for="editLogName" class="block text-xs font-bold text-slate-300 mb-1">اسم الموظف</label>
+          <input id="editLogName" type="text" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label for="editLogShiftStart" class="block text-xs font-bold text-slate-300 mb-1">بداية الدوام</label>
+            <input id="editLogShiftStart" type="time" dir="ltr" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-2.5 py-2 text-sm text-white tabular-nums focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label for="editLogShiftEnd" class="block text-xs font-bold text-slate-300 mb-1">نهاية الدوام</label>
+            <input id="editLogShiftEnd" type="time" dir="ltr" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-2.5 py-2 text-sm text-white tabular-nums focus:outline-none focus:border-amber-500" />
+          </div>
+        </div>
+        <div>
+          <label for="editLogCheckIn" class="block text-xs font-bold text-slate-300 mb-1">وقت الدخول</label>
+          <input id="editLogCheckIn" type="time" step="1" dir="ltr" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-emerald-300 tabular-nums focus:outline-none focus:border-amber-500" />
+        </div>
+        <div>
+          <label for="editLogCheckOut" class="block text-xs font-bold text-slate-300 mb-1">وقت الخروج</label>
+          <input id="editLogCheckOut" type="time" step="1" dir="ltr" class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-amber-300 tabular-nums focus:outline-none focus:border-amber-500" />
+        </div>
+      </div>
+
+      <div>
+        <label for="editLogNote" class="block text-xs font-bold text-slate-300 mb-1">ملاحظة مخصصة (اختياري)</label>
+        <input id="editLogNote" type="text" placeholder="مثال: إذن خروج مبكر، تعويض شفت..." class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white focus:outline-none focus:border-amber-500" />
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="saveEditedReportRow()" class="py-2.5 rounded-xl gold-gradient text-slate-950 text-sm font-extrabold transition">حفظ التعديل</button>
+        <button type="button" onclick="closeEditLogModal()" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold transition">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= CONFIRM MODAL ================= -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-700 p-5 shadow-2xl space-y-4">
+      <h3 id="confirmTitle" class="text-base font-extrabold text-white">تأكيد</h3>
+      <p id="confirmBody" class="text-xs sm:text-sm text-slate-300 leading-relaxed">هل أنت متأكد؟</p>
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="confirmYesBtn" type="button" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-extrabold transition">نعم، تأكيد</button>
+        <button type="button" onclick="closeConfirmModal()" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-bold transition">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= BOTTOM NAVIGATION ================= -->
+  <nav class="fixed bottom-0 left-0 right-0 z-30 bg-slate-950/95 backdrop-blur-lg border-t border-slate-800">
+    <div class="max-w-4xl mx-auto grid grid-cols-3">
+      <button type="button" id="nav-kiosk" onclick="switchTab('kiosk')" class="flex flex-col items-center justify-center py-2.5 gap-1 text-amber-400 transition">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span class="text-[11px] font-bold">الكشك</span>
+      </button>
+      <button type="button" id="nav-admin" onclick="switchTab('admin')" class="flex flex-col items-center justify-center py-2.5 gap-1 text-slate-400 hover:text-slate-200 transition">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        <span class="text-[11px] font-bold">الإدارة</span>
+      </button>
+      <button type="button" id="nav-reports" onclick="switchTab('reports')" class="flex flex-col items-center justify-center py-2.5 gap-1 text-slate-400 hover:text-slate-200 transition">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+        <span class="text-[11px] font-bold">التقارير</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    const KEY_SETTINGS = 'nefertiti_v5_settings';
+    const KEY_EMPLOYEES = 'nefertiti_v5_employees';
+    const KEY_LOGS = 'nefertiti_v5_logs';
+    const ARM_SECONDS = 20;
+    const COOLDOWN_MS = 3 * 60 * 1000;
+    const MODEL_CDN = 'https://justadudewhohacks.github.io/face-api.js/models';
+
+    let settings = {
+      restaurantName: 'مطعم نفرتيتي',
+      pinCode: '1234',
+      googleClientId: '',
+      googleConnected: false
+    };
+    let employees = []; // [{ id, name, role, shiftStart, shiftEnd, descriptor }]
+    let logs = [];      // [{ id, employeeId, name, type, dateStr, timeStr, timestamp }]
+
+    let currentTab = 'kiosk';
+    let isUnlocked = false;
+    let pendingTab = null;
+
+    let armedMode = null;
+    let armedRemaining = 0;
+    let armedTimerInterval = null;
+    let faceScanInterval = null;
+    let modelsReady = false;
+    let pendingFaceDescriptor = null;
+    let lastLogMap = {};
+    let reportOverrides = {};
+    const KEY_OVERRIDES = 'nefertiti_v5_overrides';
+    const KEY_AUDIT = 'nefertiti_v5_audit';
+    const KEY_PIN_HASH = 'nefertiti_v5_pin_hash';
+    const MAX_PIN_ATTEMPTS = 5;
+    const PIN_LOCK_MS = 2 * 60 * 1000;
+    const AUTO_LOCK_MS = 3 * 60 * 1000;
+
+    let auditLogs = [];
+    let failedPinAttempts = 0;
+    let pinLockedUntil = 0;
+    let autoLockTimer = null;
+
+
+    let cameraStream = null;
+    let confirmCallback = null;
+    let audioCtx = null;
+    let cachedArabicVoice = null;
+
+    window.addEventListener('DOMContentLoaded', () => {
+      ['nefertiti_v2_settings','nefertiti_v2_employees','nefertiti_v2_logs','nefertiti_v3_settings','nefertiti_v3_employees','nefertiti_v3_logs','nefertiti_v4_settings','nefertiti_v4_employees','nefertiti_v4_logs','nefertiti_v4_seeded'].forEach(k => localStorage.removeItem(k));
+      loadData();
+      if (!localStorage.getItem('nefertiti_v5_seeded')) {
+        employees = [];
+        logs = [];
+        localStorage.setItem('nefertiti_v5_seeded', '1');
+        saveData();
+      }
+      applySettingsToUI();
+      initClock();
+      initSpeechVoices();
+      renderEmployees();
+      renderReports();
+      updateKpis();
+      updateNetworkStatus();
+      initCamera(false);
+      initFaceModels();
+
+      // Auto-unlock browser audio context on the very first user tap anywhere
+      const unlockAudioOnce = () => {
+        try {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) {
+            if (!audioCtx) audioCtx = new Ctx();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+          }
+          if ('speechSynthesis' in window) window.speechSynthesis.resume();
+        } catch (e) {}
+      };
+      document.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+      document.addEventListener('click', unlockAudioOnce, { once: true });
+
+      window.addEventListener('online', updateNetworkStatus);
+      window.addEventListener('offline', updateNetworkStatus);
+      (async () => {
+        if (!localStorage.getItem(KEY_PIN_HASH)) {
+          const h = await sha256Hex(settings.pinCode || '1234');
+          localStorage.setItem(KEY_PIN_HASH, h);
+        }
+        renderAudit();
+      })();
+      ['pointerdown', 'keydown', 'touchstart'].forEach(ev => {
+        document.addEventListener(ev, () => { if (isUnlocked) resetAutoLockTimer(); }, { passive: true });
+      });
+    });
+
+    function initClock() {
+      const tick = () => {
+        const now = new Date();
+        document.getElementById('headerLiveClock').textContent = `${getTodayISO()} • ${now.toTimeString().slice(0, 8)}`;
+      };
+      tick();
+      setInterval(tick, 1000);
+    }
+
+    function loadData() {
+      try {
+        const s = JSON.parse(localStorage.getItem(KEY_SETTINGS) || 'null');
+        if (s && typeof s === 'object') settings = { ...settings, ...s };
+      } catch (e) {}
+      try {
+        const e = JSON.parse(localStorage.getItem(KEY_EMPLOYEES) || '[]');
+        if (Array.isArray(e)) employees = e;
+      } catch (e) {}
+      try {
+        const l = JSON.parse(localStorage.getItem(KEY_LOGS) || '[]');
+        if (Array.isArray(l)) logs = l;
+      } catch (e) {}
+      try {
+        const ov = JSON.parse(localStorage.getItem(KEY_OVERRIDES) || '{}');
+        if (ov && typeof ov === 'object') reportOverrides = ov;
+      } catch (e) {}
+      try {
+        const au = JSON.parse(localStorage.getItem(KEY_AUDIT) || '[]');
+        if (Array.isArray(au)) auditLogs = au;
+      } catch (e) {}
+    }
+
+    function saveData() {
+      localStorage.setItem(KEY_SETTINGS, JSON.stringify(settings));
+      localStorage.setItem(KEY_EMPLOYEES, JSON.stringify(employees));
+      localStorage.setItem(KEY_LOGS, JSON.stringify(logs));
+      localStorage.setItem(KEY_OVERRIDES, JSON.stringify(reportOverrides));
+      updateKpis();
+    }
+
+    function applySettingsToUI() {
+      const rName = settings.restaurantName || 'مطعم نفرتيتي';
+      document.title = `${rName} - نظام البصمة الذكي`;
+      document.getElementById('headerBrandTitle').textContent = `${rName} - نظام البصمة الذكي`;
+
+      document.getElementById('setRestaurantName').value = rName;
+      document.getElementById('setPinCode').value = settings.pinCode || '1234';
+      document.getElementById('googleClientIdInput').value = settings.googleClientId || '';
+
+      updateGoogleStatusUI();
+    }
+
+    function updateNetworkStatus() {
+      const online = navigator.onLine;
+      const dot = document.getElementById('kioskNetworkDot');
+      const txt = document.getElementById('kioskNetworkText');
+      if (online) {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400';
+        txt.textContent = 'متصل • الحفظ المحلي نشط';
+      } else {
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+        txt.textContent = 'غير متصل • الحفظ المحلي مستمر بأمان';
+      }
+    }
+
+    function updateGoogleStatusUI() {
+      const badgeK = document.getElementById('kioskGoogleBadge');
+      const badgeA = document.getElementById('adminGoogleStatusBadge');
+      if (settings.googleConnected) {
+        badgeK.textContent = 'غوغل: مربوط ✓';
+        badgeK.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        badgeA.textContent = 'مربوط';
+        badgeA.className = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0';
+      } else {
+        badgeK.textContent = 'غوغل: غير مربوط';
+        badgeK.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700';
+        badgeA.textContent = 'غير مربوط';
+        badgeA.className = 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-slate-800 text-slate-300 border border-slate-700 shrink-0';
+      }
+    }
+
+    function updateKpis() {
+      const today = getTodayISO();
+      document.getElementById('kpiEmployees').textContent = employees.length;
+      document.getElementById('kpiTodayLogs').textContent = logs.filter(l => l.dateStr === today).length;
+    }
+
+    function getTodayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function getTimeHHMMSS(date = new Date()) {
+      return date.toTimeString().slice(0, 8);
+    }
+
+    function timeToMinutes(hhmm) {
+      if (!hhmm) return null;
+      const [h, m] = hhmm.split(':').map(n => parseInt(n, 10));
+      if (Number.isNaN(h) || Number.isNaN(m)) return null;
+      return h * 60 + m;
+    }
+
+    function formatMinutes(mins) {
+      if (mins == null || mins < 0) return '—';
+      return `${Math.floor(mins / 60)} س ${mins % 60} د`;
+    }
+
+    // Voice (Always ON automatically)
+    function initSpeechVoices() {
+      if (!('speechSynthesis' in window)) return;
+      const pick = () => {
+        const voices = window.speechSynthesis.getVoices() || [];
+        cachedArabicVoice =
+          voices.find(v => v.lang && v.lang.toLowerCase() === 'ar-sa') ||
+          voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar')) ||
+          null;
+      };
+      pick();
+      window.speechSynthesis.onvoiceschanged = pick;
+    }
+
+    function playChime(isCheckIn) {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const freqs = isCheckIn ? [587, 880] : [659, 493];
+        freqs.forEach((f, i) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.frequency.setValueAtTime(f, now + i * 0.12);
+          gain.gain.setValueAtTime(0.001, now + i * 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.16, now + i * 0.12 + 0.03);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.3);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + i * 0.12);
+          osc.stop(now + i * 0.12 + 0.32);
+        });
+      } catch (e) {}
+    }
+
+    function speakArabic(text) {
+      try {
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.resume();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = cachedArabicVoice ? cachedArabicVoice.lang : 'ar-SA';
+        if (cachedArabicVoice) u.voice = cachedArabicVoice;
+        u.rate = 0.96;
+        setTimeout(() => {
+          try { window.speechSynthesis.speak(u); } catch (e) {}
+        }, 40);
+      } catch (e) {}
+    }
+
+    // Camera & Face API
+    async function initCamera(manualRetry) {
+      const video = document.getElementById('kioskVideo');
+      const fallback = document.getElementById('cameraFallbackView');
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no mediaDevices');
+        if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
+        cameraStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        video.srcObject = cameraStream;
+        await video.play();
+        fallback.classList.add('hidden');
+      } catch (e) {
+        fallback.classList.remove('hidden');
+        if (manualRetry) showToast('تعذر فتح الكاميرا حالياً — يمكنك الاستمرار بالعرض التجريبي', 'warning');
+      }
+    }
+
+    async function initFaceModels() {
+      const badge = document.getElementById('faceModelBadge');
+      try {
+        if (!window.faceapi) throw new Error('no faceapi');
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_CDN),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_CDN),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_CDN)
+        ]);
+        modelsReady = true;
+        badge.textContent = 'البصمة: تلقائية جاهزة ✓';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+      } catch (e) {
+        modelsReady = false;
+        badge.textContent = 'البصمة: وضع احتياطي';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700';
+      }
+    }
+
+    async function getLiveDescriptor() {
+      const video = document.getElementById('kioskVideo');
+      if (!modelsReady || !window.faceapi || video.readyState < 2) return null;
+      const det = await faceapi
+        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+      return det ? Array.from(det.descriptor) : null;
+    }
+
+    async function captureEmployeeFace() {
+      await initCamera(true);
+      if (!modelsReady) {
+        showToast('نماذج البصمة غير محملة بعد. تأكد من الاتصال بالإنترنت أو احفظ الموظف بدون بصمة.', 'warning');
+        return;
+      }
+      const statusEl = document.getElementById('faceCaptureStatus');
+      const samples = [];
+      for (let i = 0; i < 3; i++) {
+        statusEl.textContent = `جاري التقاط ${i + 1}/3...`;
+        const d = await getLiveDescriptor();
+        if (d) samples.push(d);
+        await new Promise(r => setTimeout(r, 350));
+      }
+      if (!samples.length) {
+        statusEl.textContent = 'لم يظهر وجه واضح، أعد المحاولة';
+        showToast('لم يتم التقاط وجه واضح أمام الكاميرا', 'warning');
+        return;
+      }
+      const avg = new Array(samples[0].length).fill(0);
+      samples.forEach(s => s.forEach((v, idx) => avg[idx] += v / samples.length));
+      pendingFaceDescriptor = avg;
+      statusEl.textContent = 'تم حفظ بصمة الوجه بنجاح ✓';
+      showToast('تم التقاط بصمة الوجه (3 لقطات)', 'success');
+    }
+
+    // One-Shot / Auto-Disarm Scanning
+    function armKiosk(mode) {
+      if (employees.length === 0) {
+        showToast('لا يوجد موظفون مسجلون! أضف موظفين من تبويب الإدارة أولاً.', 'warning');
+        return;
+      }
+
+      clearInterval(armedTimerInterval);
+      clearInterval(faceScanInterval);
+      armedMode = mode;
+      armedRemaining = ARM_SECONDS;
+
+      const frame = document.getElementById('scanFrame');
+      const beam = document.getElementById('scanBeam');
+      const timerBadge = document.getElementById('armedTimerBadge');
+      const cancelBtn = document.getElementById('btnCancelArm');
+      const panel = document.getElementById('armedScanPanel');
+      const title = document.getElementById('kioskInstructionTitle');
+      const dot = document.getElementById('kioskStateDot');
+      const lbl = document.getElementById('kioskStateLabel');
+
+      frame.classList.remove('frame-checkin', 'frame-checkout');
+      if (mode === 'دخول') {
+        frame.classList.add('frame-checkin');
+        beam.className = 'scanner-line text-emerald-400 bg-emerald-400';
+        timerBadge.className = 'px-3 py-1 rounded-full text-xs font-black tabular-nums bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+        title.textContent = 'جاري التعرف التلقائي لـ: تسجيل دخول';
+        lbl.textContent = 'وضع المسح التلقائي لمرة واحدة (تسجيل دخول)';
+      } else {
+        frame.classList.add('frame-checkout');
+        beam.className = 'scanner-line text-amber-400 bg-amber-400';
+        timerBadge.className = 'px-3 py-1 rounded-full text-xs font-black tabular-nums bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+        title.textContent = 'جاري التعرف التلقائي لـ: تسجيل خروج';
+        lbl.textContent = 'وضع المسح التلقائي لمرة واحدة (تسجيل خروج)';
+      }
+
+      timerBadge.textContent = `${armedRemaining} ث`;
+      timerBadge.classList.remove('hidden');
+      cancelBtn.classList.remove('hidden');
+      panel.classList.remove('hidden');
+      document.getElementById('armedPanelHint').textContent = modelsReady
+        ? 'قف أمام الكاميرا للتعرف التلقائي، أو اختر يدوياً كاحتياط:'
+        : 'الوضع الاحتياطي نشط — اختر الموظف لتسجيل الحركة لمرة واحدة:';
+      renderArmedEmployeeButtons();
+
+      armedTimerInterval = setInterval(() => {
+        armedRemaining -= 1;
+        timerBadge.textContent = `${armedRemaining} ث`;
+        if (armedRemaining <= 0) disarmKiosk('انتهت مهلة المسح (20 ثانية) — عاد الكشك للانتظار');
+      }, 1000);
+
+      if (modelsReady) {
+        faceScanInterval = setInterval(async () => {
+          if (!armedMode) return;
+          const desc = await getLiveDescriptor();
+          if (!desc) return;
+          let best = null, bestDist = Infinity;
+          for (const emp of employees) {
+            if (!Array.isArray(emp.descriptor) || !emp.descriptor.length) continue;
+            const dist = faceapi.euclideanDistance(desc, emp.descriptor);
+            if (dist < bestDist) { bestDist = dist; best = emp; }
+          }
+          if (best && bestDist <= 0.52) {
+            recordOneShotAttendance(best.id);
+          }
+        }, 1200);
+      }
+    }
+
+    function disarmKiosk(optionalToast) {
+      clearInterval(armedTimerInterval);
+      clearInterval(faceScanInterval);
+      armedTimerInterval = null;
+      faceScanInterval = null;
+      armedMode = null;
+
+      document.getElementById('scanFrame').classList.remove('frame-checkin', 'frame-checkout');
+      document.getElementById('scanBeam').classList.add('hidden');
+      document.getElementById('armedTimerBadge').classList.add('hidden');
+      document.getElementById('btnCancelArm').classList.add('hidden');
+      document.getElementById('armedScanPanel').classList.add('hidden');
+
+      document.getElementById('kioskInstructionTitle').textContent = 'اضغط تسجيل دخول أو خروج لبدء التعرف التلقائي';
+      document.getElementById('kioskStateDot').className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+      document.getElementById('kioskStateLabel').textContent = 'وضع الانتظار • لا يتم التسجيل تلقائياً';
+
+      if (optionalToast) showToast(optionalToast, 'info');
+    }
+
+    function renderArmedEmployeeButtons() {
+      const box = document.getElementById('armedEmployeeButtons');
+      const isIn = armedMode === 'دخول';
+      box.innerHTML = employees.map(emp => `
+        <button type="button" onclick="recordOneShotAttendance('${emp.id}')" class="py-2.5 px-3 rounded-xl border font-bold text-xs sm:text-sm truncate transition active:scale-95 ${
+          isIn
+            ? 'bg-emerald-600/20 hover:bg-emerald-600 text-emerald-200 hover:text-white border-emerald-500/40'
+            : 'bg-amber-500/20 hover:bg-amber-500 text-amber-200 hover:text-slate-950 border-amber-500/40'
+        }">
+          ${emp.name}
+        </button>
+      `).join('');
+    }
+
+    function recordOneShotAttendance(empId) {
+      if (!armedMode) return;
+      const emp = employees.find(e => e.id === empId);
+      if (!emp) return;
+
+      const mode = armedMode;
+      const key = `${emp.id}_${mode}`;
+      const nowMs = Date.now();
+
+      if (lastLogMap[key] && (nowMs - lastLogMap[key] < COOLDOWN_MS)) {
+        const remainSec = Math.ceil((COOLDOWN_MS - (nowMs - lastLogMap[key])) / 1000);
+        showToast(`تم تسجيل ${mode} لـ ${emp.name} مؤخراً. انتظر ${remainSec} ثانية لمنع التكرار.`, 'warning');
+        disarmKiosk();
+        return;
+      }
+
+      lastLogMap[key] = nowMs;
+      const entry = {
+        id: 'log_' + nowMs + '_' + Math.random().toString(36).slice(2, 6),
+        employeeId: emp.id,
+        name: emp.name,
+        type: mode,
+        dateStr: getTodayISO(),
+        timeStr: getTimeHHMMSS(new Date()),
+        timestamp: nowMs
+      };
+      logs.unshift(entry);
+      saveData();
+
+      const isIn = mode === 'دخول';
+      const phrase = isIn ? `أهلاً وسهلاً يا ${emp.name}` : `مع السلامة يا ${emp.name}`;
+      playChime(isIn);
+      speakArabic(phrase);
+      showFeedbackBanner(phrase, mode, entry.timeStr, isIn);
+      disarmKiosk();
+    }
+
+    function showFeedbackBanner(phrase, mode, timeStr, isIn) {
+      const b = document.getElementById('feedbackBanner');
+      b.className = isIn
+        ? 'absolute inset-x-4 top-4 z-20 rounded-2xl bg-emerald-600/95 border border-emerald-300/60 p-4 shadow-2xl animate-pop-in'
+        : 'absolute inset-x-4 top-4 z-20 rounded-2xl bg-amber-500/95 border border-amber-200/70 p-4 shadow-2xl animate-pop-in';
+      document.getElementById('feedbackTitle').textContent = phrase;
+      const badge = document.getElementById('feedbackBadge');
+      badge.textContent = mode;
+      badge.className = isIn
+        ? 'px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white text-emerald-700 shrink-0'
+        : 'px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white text-amber-800 shrink-0';
+      document.getElementById('feedbackSub').textContent = `تم تسجيل ${mode} الساعة ${timeStr} • ${settings.restaurantName}`;
+      b.classList.remove('hidden');
+
+      clearTimeout(window._fbTimer);
+      window._fbTimer = setTimeout(() => b.classList.add('hidden'), 4200);
+    }
+
+    // Navigation & PIN
+    function switchTab(target) {
+      if (target === 'kiosk') { isUnlocked = false; showTab('kiosk'); return; }
+      if (isUnlocked) { showTab(target); }
+      else { pendingTab = target; openPinModal(target === 'admin' ? 'رمز PIN لفتح الإدارة' : 'رمز PIN لفتح التقارير'); }
+    }
+
+    function lockNow() { isUnlocked = false; showTab('kiosk'); showToast('تم قفل الإدارة والتقارير', 'info'); }
+
+    function showTab(tab) {
+      currentTab = tab;
+      ['kiosk', 'admin', 'reports'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+        const nav = document.getElementById(`nav-${t}`);
+        if (t === tab) { nav.classList.add('text-amber-400'); nav.classList.remove('text-slate-400'); }
+        else { nav.classList.remove('text-amber-400'); nav.classList.add('text-slate-400'); }
+      });
+
+      const badge = document.getElementById('headerModeBadge');
+      const lockBtn = document.getElementById('headerLockBtn');
+      if (tab === 'kiosk') { badge.textContent = 'شاشة الكشك'; lockBtn.classList.add('hidden'); }
+      else if (tab === 'admin') { badge.textContent = 'الإدارة'; lockBtn.classList.remove('hidden'); renderEmployees(); }
+      else { badge.textContent = 'التقارير'; lockBtn.classList.remove('hidden'); renderReports(); renderAudit(); }
+    }
+
+    function openPinModal(title) {
+      document.getElementById('pinModalTitle').textContent = title;
+      const hintEl = document.getElementById('pinHintText');
+      if (hintEl) hintEl.innerHTML = (settings.pinCode && settings.pinCode !== '1234') ? 'تم تخصيص رمز PIN للإدارة والتقارير' : 'الرمز الافتراضي: <span class="text-amber-300 font-bold tabular-nums">1234</span>';
+      document.getElementById('pinInput').value = '';
+      document.getElementById('pinErrorMsg').classList.add('hidden');
+      document.getElementById('pinModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('pinInput').focus(), 50);
+    }
+
+    function closePinModal() { document.getElementById('pinModal').classList.add('hidden'); pendingTab = null; }
+
+    async function submitPin() {
+      const errEl = document.getElementById('pinErrorMsg');
+      const now = Date.now();
+      if (pinLockedUntil > now) {
+        const sec = Math.ceil((pinLockedUntil - now) / 1000);
+        errEl.textContent = `تم إيقاف المحاولات مؤقتاً. انتظر ${sec} ثانية.`;
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      const val = document.getElementById('pinInput').value.trim();
+      const inputHash = await sha256Hex(val);
+      const storedHash = localStorage.getItem(KEY_PIN_HASH) || await sha256Hex(settings.pinCode || '1234');
+
+      if (inputHash === storedHash) {
+        failedPinAttempts = 0;
+        pinLockedUntil = 0;
+        isUnlocked = true;
+        resetAutoLockTimer();
+        const dest = pendingTab || 'admin';
+        document.getElementById('pinModal').classList.add('hidden');
+        pendingTab = null;
+        showTab(dest);
+        showToast('تم فتح الصلاحية بنجاح', 'success');
+      } else {
+        failedPinAttempts += 1;
+        const box = document.getElementById('pinModalBox');
+        if (failedPinAttempts >= MAX_PIN_ATTEMPTS) {
+          pinLockedUntil = Date.now() + PIN_LOCK_MS;
+          errEl.textContent = 'محاولات كثيرة خاطئة. تم القفل لمدة دقيقتين.';
+          recordAudit('محاولة دخول فاشلة', `تم قفل PIN بعد ${MAX_PIN_ATTEMPTS} محاولات خاطئة`);
+        } else {
+          errEl.textContent = `رمز PIN غير صحيح (${failedPinAttempts}/${MAX_PIN_ATTEMPTS}).`;
+        }
+        errEl.classList.remove('hidden');
+        box.classList.remove('animate-shake'); void box.offsetWidth; box.classList.add('animate-shake');
+      }
+    }
+
+    // Admin actions
+    function toggleAdminPinVisibility() {
+      const inp = document.getElementById('setPinCode');
+      const txt = document.getElementById('adminPinToggleText');
+      if (inp.type === 'password') { inp.type = 'text'; txt.textContent = 'إخفاء'; }
+      else { inp.type = 'password'; txt.textContent = 'إظهار'; }
+    }
+
+    function saveSettings() {
+      const rName = document.getElementById('setRestaurantName').value.trim();
+      const pinCode = document.getElementById('setPinCode').value.trim();
+
+      if (!rName) return showToast('يرجى إدخال اسم المطعم', 'warning');
+      if (!/^\d{4,8}$/.test(pinCode)) return showToast('رمز PIN يجب أن يكون بين 4 و 8 أرقام', 'warning');
+
+      settings.restaurantName = rName;
+      settings.pinCode = pinCode;
+      sha256Hex(pinCode).then(h => localStorage.setItem(KEY_PIN_HASH, h));
+      recordAudit('تحديث الإعدادات', `تم تحديث اسم المطعم إلى "${rName}" وتغيير رمز PIN`);
+      saveData();
+      applySettingsToUI();
+      renderReports();
+      showToast('تم حفظ الإعدادات بنجاح', 'success');
+    }
+
+    function saveGoogleClientId() {
+      settings.googleClientId = document.getElementById('googleClientIdInput').value.trim();
+      saveData();
+      showToast(settings.googleClientId ? 'تم حفظ Google Client ID' : 'تم مسح المعرّف', 'info');
+    }
+
+    function connectGoogleAccount() {
+      const cid = document.getElementById('googleClientIdInput').value.trim();
+      if (!cid) {
+        showToast('أدخل Google Client ID أولاً من Google Cloud لتفعيل تسجيل الدخول بحساب غوغل. البيانات محفوظة محلياً حالياً.', 'warning');
+        return;
+      }
+      settings.googleClientId = cid;
+      saveData();
+      showToast('المعرّف محفوظ وجاهز لربط Google Identity Services عند تفعيل رابط HTTPS في Google Cloud Console.', 'info');
+    }
+
+    function addEmployee() {
+      const name = document.getElementById('newEmpName').value.trim();
+      const role = document.getElementById('newEmpRole').value.trim();
+      const shiftStart = document.getElementById('newEmpStart').value || '13:00';
+      const shiftEnd = document.getElementById('newEmpEnd').value || '01:00';
+      if (!name) return showToast('أدخل اسم الموظف الكامل', 'warning');
+
+      employees.unshift({
+        id: 'emp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        name,
+        role: role || 'موظف',
+        shiftStart,
+        shiftEnd,
+        descriptor: pendingFaceDescriptor
+      });
+      pendingFaceDescriptor = null;
+      document.getElementById('newEmpName').value = '';
+      document.getElementById('newEmpRole').value = '';
+      document.getElementById('faceCaptureStatus').textContent = 'لم يتم التقاط بصمة بعد';
+      saveData();
+      renderEmployees();
+      showToast(`تمت إضافة "${name}" (${shiftStart} - ${shiftEnd})`, 'success');
+    }
+
+    function renderEmployees() {
+      const list = document.getElementById('employeesList');
+      document.getElementById('adminEmpCount').textContent = `${employees.length} موظف`;
+      if (employees.length === 0) {
+        list.innerHTML = `<div class="rounded-2xl bg-slate-950/60 border border-dashed border-slate-800 py-6 text-center text-xs text-slate-400">لا يوجد موظفون مسجلون حالياً.</div>`;
+        return;
+      }
+      list.innerHTML = employees.map(e => {
+        const sStart = e.shiftStart || '13:00';
+        const sEnd = e.shiftEnd || '01:00';
+        return `
+          <div class="rounded-2xl bg-slate-950/80 border border-slate-800 p-3 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 font-extrabold flex items-center justify-center shrink-0">${escapeHTML(e.name.charAt(0))}</div>
+              <div class="min-w-0">
+                <p class="text-sm font-bold text-white truncate">${escapeHTML(e.name)} <span class="text-[11px] font-normal text-emerald-400">${e.descriptor ? '• بصمة محفوظة' : ''}</span></p>
+                <p class="text-xs text-slate-400 truncate">${escapeHTML(e.role || 'موظف')} • دوامه: <span class="text-amber-300 font-bold tabular-nums">${sStart} - ${sEnd}</span></p>
+              </div>
+            </div>
+            <button type="button" onclick="confirmDeleteEmployee('${e.id}', '${e.name.replace(/'/g, "\\'")}')" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-950/70 text-slate-300 hover:text-rose-300 text-xs font-bold transition shrink-0">حذف</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function confirmDeleteEmployee(id, name) {
+      openConfirm('حذف موظف', `هل تريد حذف الموظف "${name}"؟`, () => {
+        employees = employees.filter(e => e.id !== id);
+        saveData();
+        renderEmployees();
+        renderReports();
+        showToast('تم حذف الموظف', 'info');
+      });
+    }
+
+    // Reports (Strict delay calculation — no grace period)
+    function buildAggregatedRows(filteredLogs) {
+      const empMap = new Map(employees.map(e => [e.id, e]));
+      const map = new Map();
+      const sorted = [...filteredLogs].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+
+      for (const l of sorted) {
+        const key = `${l.employeeId || l.name}__${l.dateStr}`;
+        if (!map.has(key)) {
+          const emp = empMap.get(l.employeeId);
+          const ov = reportOverrides[key] || null;
+          map.set(key, {
+            rowKey: key,
+            empKey: l.employeeId || l.name,
+            name: ov?.name || l.name,
+            shiftStart: ov?.shiftStart || emp?.shiftStart || '13:00',
+            shiftEnd: ov?.shiftEnd || emp?.shiftEnd || '01:00',
+            dateStr: l.dateStr,
+            checkIn: null,
+            checkOut: null,
+            customNote: ov?.customNote || ''
+          });
+        }
+        const row = map.get(key);
+        if (l.type === 'دخول' && !row.checkIn) row.checkIn = l.timeStr;
+        if (l.type === 'خروج') row.checkOut = l.timeStr;
+      }
+
+      const rows = Array.from(map.values()).map(r => {
+        let durMins = 0, durText = '—';
+        if (r.checkIn && r.checkOut) {
+          const i = timeToMinutes(r.checkIn);
+          let o = timeToMinutes(r.checkOut);
+          if (i != null && o != null) {
+            if (o < i) o += 24 * 60; // overnight shift support
+            durMins = o - i;
+            durText = formatMinutes(durMins);
+          }
+        }
+
+        const calcDelay = (checkInStr, shiftStartStr, shiftEndStr) => {
+          if (!checkInStr) return { text: '—', late: false };
+          const sMins = timeToMinutes(shiftStartStr);
+          const eMins = timeToMinutes(shiftEndStr);
+          let iMins = timeToMinutes(checkInStr);
+          if (sMins == null || iMins == null) return { text: '—', late: false };
+
+          const isOvernight = (eMins != null && eMins < sMins);
+          if (isOvernight && iMins < (sMins - 6 * 60)) {
+            iMins += 24 * 60;
+          }
+          const diff = iMins - sMins;
+          if (diff > 0) return { text: `متأخر (${diff} د)`, late: true };
+          return { text: 'في الموعد', late: false };
+        };
+
+        let dRes = calcDelay(r.checkIn, r.shiftStart, r.shiftEnd);
+        let delayText = dRes.text, isLate = dRes.late;
+
+        const ov = reportOverrides[r.rowKey] || null;
+        if (ov) {
+          if (ov.checkIn !== undefined && ov.checkIn !== null && ov.checkIn !== '') r.checkIn = ov.checkIn;
+          if (ov.checkOut !== undefined && ov.checkOut !== null && ov.checkOut !== '') r.checkOut = ov.checkOut;
+          if (ov.checkIn === '') r.checkIn = null;
+          if (ov.checkOut === '') r.checkOut = null;
+          // Recalculate duration after override
+          durMins = 0; durText = '—';
+          if (r.checkIn && r.checkOut) {
+            const i = timeToMinutes(r.checkIn);
+            let o = timeToMinutes(r.checkOut);
+            if (i != null && o != null) {
+              if (o < i) o += 24 * 60;
+              durMins = o - i;
+              durText = formatMinutes(durMins);
+            }
+          }
+          dRes = calcDelay(r.checkIn, r.shiftStart, r.shiftEnd);
+          delayText = dRes.text;
+          isLate = dRes.late;
+        }
+
+        let noteText = 'مكتمل', hasMissing = false;
+        if (r.checkIn && !r.checkOut) { noteText = 'دخول بدون خروج'; hasMissing = true; }
+        else if (!r.checkIn && r.checkOut) { noteText = 'خروج بدون دخول'; hasMissing = true; }
+        if (r.customNote) { noteText = r.customNote; }
+
+        return { ...r, shiftRange: `${r.shiftStart} - ${r.shiftEnd}`, durMins, durText, delayText, isLate, noteText, hasMissing };
+      });
+
+      rows.sort((a, b) => b.dateStr.localeCompare(a.dateStr) || a.name.localeCompare(b.name, 'ar'));
+      return rows;
+    }
+
+    function buildSummaryRows(dailyRows) {
+      const map = new Map();
+      for (const r of dailyRows) {
+        if (!map.has(r.empKey)) map.set(r.empKey, { name: r.name, shiftRange: r.shiftRange, days: 0, mins: 0, late: 0 });
+        const s = map.get(r.empKey);
+        s.days += 1;
+        s.mins += r.durMins;
+        if (r.isLate) s.late += 1;
+      }
+      return Array.from(map.values()).map(s => ({ ...s, hoursText: formatMinutes(s.mins) }));
+    }
+
+    function getFilteredLogs() {
+      const dVal = document.getElementById('filterDate')?.value || '';
+      const nVal = (document.getElementById('filterName')?.value || '').trim().toLowerCase();
+      return logs.filter(l => (!dVal || l.dateStr === dVal) && (!nVal || (l.name || '').toLowerCase().includes(nVal)));
+    }
+
+    function resetFilters() {
+      document.getElementById('filterDate').value = '';
+      document.getElementById('filterName').value = '';
+      renderReports();
+    }
+
+    function confirmClearAllLogs() {
+      openConfirm('تصفير التقارير', 'سيتم حذف جميع سجلات الحضور والانصراف الحالية نهائياً. هل أنت متأكد؟', () => {
+        logs = [];
+        lastLogMap = {};
+        reportOverrides = {};
+        recordAudit('تصفير التقارير', 'تم مسح جميع سجلات الحضور والتعديلات');
+        saveData();
+        renderReports();
+        showToast('تم تصفير التقارير بنجاح', 'success');
+      });
+    }
+
+    function renderReports() {
+      const daily = buildAggregatedRows(getFilteredLogs());
+      const summary = buildSummaryRows(daily);
+
+      document.getElementById('dailyCountBadge').textContent = `${daily.length} سجل`;
+      const tbody = document.getElementById('dailyReportTbody');
+      const empty = document.getElementById('dailyEmptyMsg');
+
+      if (daily.length === 0) { tbody.innerHTML = ''; empty.classList.remove('hidden'); }
+      else {
+        empty.classList.add('hidden');
+        tbody.innerHTML = daily.map(r => `
+          <tr class="hover:bg-slate-800/40">
+            <td class="py-3 px-3 font-bold text-white whitespace-nowrap">${r.name}</td>
+            <td class="py-3 px-3 text-amber-300 font-semibold tabular-nums whitespace-nowrap">${r.shiftRange}</td>
+            <td class="py-3 px-3 text-slate-300 tabular-nums whitespace-nowrap">${r.dateStr}</td>
+            <td class="py-3 px-3 text-emerald-400 font-bold tabular-nums whitespace-nowrap">${r.checkIn || '—'}</td>
+            <td class="py-3 px-3 text-amber-300 font-bold tabular-nums whitespace-nowrap">${r.checkOut || '—'}</td>
+            <td class="py-3 px-3 text-sky-300 font-semibold whitespace-nowrap">${r.durText}</td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${r.isLate ? 'bg-rose-500/15 text-rose-300' : (r.delayText === 'في الموعد' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400')}">${r.delayText}</span>
+            </td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${r.hasMissing ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-slate-800 text-slate-300'}">${r.noteText}</span>
+            </td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              <button type="button" onclick="openEditLogModal(decodeURIComponent('${encodeURIComponent(r.rowKey)}'))" class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 text-[11px] font-bold transition">تعديل</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+
+      const sBody = document.getElementById('summaryTbody');
+      const sEmpty = document.getElementById('summaryEmptyMsg');
+      if (summary.length === 0) { sBody.innerHTML = ''; sEmpty.classList.remove('hidden'); }
+      else {
+        sEmpty.classList.add('hidden');
+        sBody.innerHTML = summary.map(s => `
+          <tr class="hover:bg-slate-800/40">
+            <td class="py-3 px-3 font-bold text-white whitespace-nowrap">${s.name}</td>
+            <td class="py-3 px-3 text-amber-300 font-semibold tabular-nums whitespace-nowrap">${s.shiftRange}</td>
+            <td class="py-3 px-3 text-slate-200 font-bold tabular-nums whitespace-nowrap">${s.days}</td>
+            <td class="py-3 px-3 text-sky-300 font-bold whitespace-nowrap">${s.hoursText}</td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${s.late > 0 ? 'bg-rose-500/15 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'}">${s.late}</span>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    function csvEsc(v) { return `"${String(v ?? '').replace(/"/g, '""')}"`; }
+
+    function exportCSV() {
+      const daily = buildAggregatedRows(getFilteredLogs());
+      if (daily.length === 0) return showToast('لا توجد بيانات للتصدير', 'warning');
+      const summary = buildSummaryRows(daily);
+      const BOM = '\uFEFF';
+      const lines = [
+        [csvEsc('اسم المطعم'), csvEsc(settings.restaurantName || 'مطعم نفرتيتي'), csvEsc('تاريخ التصدير'), csvEsc(getTodayISO())].join(','),
+        '',
+        ['اسم الموظف', 'دوامه المقرر', 'التاريخ', 'وقت الدخول', 'وقت الخروج', 'مدة الدوام', 'حالة التأخير', 'ملاحظات/نواقص'].map(csvEsc).join(','),
+        ...daily.map(r => [r.name, r.shiftRange, r.dateStr, r.checkIn || '—', r.checkOut || '—', r.durText, r.delayText, r.noteText].map(csvEsc).join(',')),
+        '',
+        [csvEsc('ملخص الموظفين')].join(','),
+        ['اسم الموظف', 'دوامه', 'إجمالي الأيام', 'إجمالي الساعات', 'مرات التأخير'].map(csvEsc).join(','),
+        ...summary.map(s => [s.name, s.shiftRange, s.days, s.hoursText, s.late].map(csvEsc).join(','))
+      ];
+      const blob = new Blob([BOM + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nefertiti_attendance_${getTodayISO()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('تم تصدير ملف CSV بنجاح', 'success');
+    }
+
+    function exportBackupJSON() {
+      const payload = { app: 'nefertiti_attendance_v5', exportedAt: new Date().toISOString(), settings, employees, logs };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nefertiti_backup_${getTodayISO()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('تم تصدير النسخة الاحتياطية JSON', 'success');
+    }
+
+    function importBackupJSON(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result || '{}'));
+          if (!Array.isArray(data.employees) || !Array.isArray(data.logs)) return showToast('ملف النسخة الاحتياطية غير صالح', 'error');
+          openConfirm('استعادة نسخة احتياطية', `سيتم استبدال البيانات الحالية بـ (${data.employees.length}) موظف و(${data.logs.length}) سجل. متابعة؟`, () => {
+            employees = data.employees;
+            logs = data.logs;
+            if (data.settings) settings = { ...settings, ...data.settings };
+            saveData();
+            applySettingsToUI();
+            renderEmployees();
+            renderReports();
+            showToast('تمت استعادة النسخة الاحتياطية بنجاح', 'success');
+          });
+        } catch (e) { showToast('تعذر قراءة ملف JSON', 'error'); }
+        finally { event.target.value = ''; }
+      };
+      reader.readAsText(file);
+    }
+
+
+    function normalizeTimeInput(val) {
+      const t = (val || '').trim();
+      if (!t) return '';
+      if (/^\d{1,2}:\d{2}$/.test(t)) {
+        const [h, m] = t.split(':');
+        return `${String(h).padStart(2, '0')}:${m}:00`;
+      }
+      if (/^\d{1,2}:\d{2}:\d{2}$/.test(t)) {
+        const [h, m, s] = t.split(':');
+        return `${String(h).padStart(2, '0')}:${m}:${s}`;
+      }
+      return t;
+    }
+
+    function openEditLogModal(rowKey) {
+      const daily = buildAggregatedRows(getFilteredLogs());
+      const row = daily.find(r => r.rowKey === rowKey);
+      if (!row) return;
+      document.getElementById('editLogEmpKey').value = rowKey;
+      document.getElementById('editLogDateStr').value = row.dateStr;
+      document.getElementById('editLogName').value = row.name;
+      document.getElementById('editLogShiftStart').value = (row.shiftStart || '13:00').slice(0, 5);
+      document.getElementById('editLogShiftEnd').value = (row.shiftEnd || '01:00').slice(0, 5);
+      document.getElementById('editLogCheckIn').value = row.checkIn || '';
+      document.getElementById('editLogCheckOut').value = row.checkOut || '';
+      document.getElementById('editLogNote').value = row.customNote || '';
+      document.getElementById('editLogModal').classList.remove('hidden');
+    }
+
+    function closeEditLogModal() {
+      document.getElementById('editLogModal').classList.add('hidden');
+    }
+
+    function saveEditedReportRow() {
+      const rowKey = document.getElementById('editLogEmpKey').value;
+      const name = document.getElementById('editLogName').value.trim();
+      const shiftStart = document.getElementById('editLogShiftStart').value || '13:00';
+      const shiftEnd = document.getElementById('editLogShiftEnd').value || '01:00';
+      const checkIn = normalizeTimeInput(document.getElementById('editLogCheckIn').value);
+      const checkOut = normalizeTimeInput(document.getElementById('editLogCheckOut').value);
+      const customNote = document.getElementById('editLogNote').value.trim();
+
+      reportOverrides[rowKey] = {
+        name: name || 'موظف',
+        shiftStart,
+        shiftEnd,
+        checkIn,
+        checkOut,
+        customNote
+      };
+
+      // Also sync name in raw logs for that rowKey so filters match
+      logs.forEach(l => {
+        const k = `${l.employeeId || l.name}__${l.dateStr}`;
+        if (k === rowKey && name) l.name = name;
+      });
+
+      recordAudit('تعديل تقرير', `تم تعديل سجل (${name}) — دخول: ${checkIn || '—'}، خروج: ${checkOut || '—'}`);
+      saveData();
+      closeEditLogModal();
+      renderReports();
+      showToast('تم حفظ التعديل على التقرير بنجاح', 'success');
+    }
+
+
+    async function sha256Hex(text) {
+      if (window.crypto && window.crypto.subtle) {
+        const buf = new TextEncoder().encode(text);
+        const hash = await window.crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      // Fallback simple hash if subtle crypto unavailable
+      let h = 0;
+      for (let i = 0; i < text.length; i++) h = ((h << 5) - h + text.charCodeAt(i)) | 0;
+      return 'fb_' + String(h);
+    }
+
+    function recordAudit(action, details) {
+      auditLogs.unshift({
+        id: 'aud_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        action,
+        details,
+        at: `${getTodayISO()} ${getTimeHHMMSS(new Date())}`
+      });
+      if (auditLogs.length > 200) auditLogs = auditLogs.slice(0, 200);
+      localStorage.setItem(KEY_AUDIT, JSON.stringify(auditLogs));
+      renderAudit();
+    }
+
+    function renderAudit() {
+      const tbody = document.getElementById('auditTbody');
+      const empty = document.getElementById('auditEmptyMsg');
+      const badge = document.getElementById('auditCountBadge');
+      if (!tbody || !empty || !badge) return;
+      badge.textContent = `${auditLogs.length} عملية`;
+      if (auditLogs.length === 0) {
+        tbody.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      tbody.innerHTML = auditLogs.map(a => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-2.5 px-3 text-slate-400 tabular-nums whitespace-nowrap">${escapeHTML(a.at)}</td>
+          <td class="py-2.5 px-3 font-bold text-amber-300 whitespace-nowrap">${escapeHTML(a.action)}</td>
+          <td class="py-2.5 px-3 text-slate-200">${escapeHTML(a.details)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function escapeHTML(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function resetAutoLockTimer() {
+      clearTimeout(autoLockTimer);
+      if (!isUnlocked) return;
+      autoLockTimer = setTimeout(() => {
+        if (isUnlocked) {
+          isUnlocked = false;
+          showTab('kiosk');
+          showToast('تم القفل التلقائي لدواعي الأمان بعد 3 دقائق من الخمول', 'info');
+        }
+      }, AUTO_LOCK_MS);
+    }
+
+    function showToast(msg, type = 'info') {
+      const c = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-600/95 border-emerald-400/50 text-white',
+        error: 'bg-rose-600/95 border-rose-400/50 text-white',
+        warning: 'bg-amber-500/95 border-amber-300/60 text-slate-950',
+        info: 'bg-slate-800/95 border-slate-600/70 text-slate-100'
+      };
+      el.className = `pointer-events-auto max-w-sm w-full px-4 py-2.5 rounded-2xl border shadow-xl text-xs sm:text-sm font-bold text-center animate-pop-in ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      c.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s ease'; setTimeout(() => el.remove(), 260); }, 3200);
+    }
+
+    function openConfirm(title, body, cb) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmBody').textContent = body;
+      confirmCallback = cb;
+      document.getElementById('confirmModal').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() { document.getElementById('confirmModal').classList.add('hidden'); confirmCallback = null; }
+
+    document.getElementById('confirmYesBtn').addEventListener('click', () => {
+      if (typeof confirmCallback === 'function') confirmCallback();
+      closeConfirmModal();
+    });
+  </script>
+</body>
+</html>
